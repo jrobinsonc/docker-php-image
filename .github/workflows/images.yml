@@ -1,0 +1,146 @@
+# Builds and smoke tests every image in docker-bake.hcl.
+# Pull requests stop there. Pushes to master and the weekly run also publish.
+name: Images
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "23 4 * * 1" # Mondays
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      images: ${{ steps.bake.outputs.images }}
+      publish: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: bake
+        run: |
+          images=$(docker buildx bake --print | jq -c '[.target | to_entries[] | {target: .key, tag: .value.tags[0]}]')
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+
+  # One image on one architecture. When publishing, it is pushed by digest,
+  # without a tag, so that what gets tested is exactly what gets tagged later.
+  build:
+    name: ${{ matrix.image.target }} (${{ matrix.platform.arch }})
+    needs: list
+    runs-on: ${{ matrix.platform.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.list.outputs.images) }}
+        platform:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    env:
+      TARGET: ${{ matrix.image.target }}
+      TAG: ${{ matrix.image.tag }}
+      ARCH: ${{ matrix.platform.arch }}
+      PUBLISH: ${{ needs.list.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: needs.list.outputs.publish == 'true'
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and test
+        run: |
+          if [ "$PUBLISH" != true ]; then
+            docker buildx bake "$TARGET" --set "*.platform=linux/$ARCH" --load
+            test/smoke-test.sh "$TAG"
+            exit
+          fi
+          repository=${TAG%:*}
+          docker buildx bake "$TARGET" --set "*.platform=linux/$ARCH" --set "*.tags=$repository" \
+            --set "*.output=type=image,push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file metadata.json
+          digest=$(jq -er --arg target "$TARGET" '.[$target]["containerimage.digest"]' metadata.json)
+          docker pull "$repository@$digest"
+          docker tag "$repository@$digest" "$TAG"
+          test/smoke-test.sh "$TAG"
+          mkdir digests
+          echo "$digest" > "digests/$ARCH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.list.outputs.publish == 'true'
+        with:
+          name: digest--${{ matrix.image.target }}--${{ matrix.platform.arch }}
+          path: digests/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  # Moves a tag only if its image passed on both architectures. It runs even if
+  # other images failed, and fails for the ones that are missing a digest.
+  publish:
+    name: publish ${{ matrix.image.target }}
+    needs: [list, build]
+    if: ${{ !cancelled() && needs.list.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.list.outputs.images) }}
+    env:
+      TAG: ${{ matrix.image.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest--${{ matrix.image.target }}--*
+          path: digests
+          merge-multiple: true
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Tag
+        run: |
+          if [ ! -f digests/amd64 ] || [ ! -f digests/arm64 ]; then
+            echo "::error::$TAG did not pass on both architectures, so it keeps its previous version"
+            exit 1
+          fi
+          repository=${TAG%:*}
+          docker buildx imagetools create --tag "$TAG" \
+            "$repository@$(cat digests/amd64)" "$repository@$(cat digests/arm64)"
+
+  unit-tests:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s test
+
+  # GitHub disables scheduled workflows in public repos after 60 days without
+  # repository activity. Re-enabling the workflow restarts that clock.
+  keep-schedule-alive:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/images.yml/enable"
