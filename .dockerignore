@@ -1,0 +1,2 @@
+# The Dockerfiles copy nothing from the build context.
+*
