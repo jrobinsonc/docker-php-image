@@ -17,11 +17,11 @@ RELEASES_URL = "https://www.php.net/releases/branches.php"
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def parse(version):
+def version_key(version):
     return tuple(int(part) for part in version.split("."))
 
 
-def date(timestamp):
+def parse_date(timestamp):
     return datetime.date.fromisoformat(timestamp[:10])
 
 
@@ -30,7 +30,7 @@ def is_released(branch, today):
     return (
         branch["state"] in ("stable", "security", "eol")
         and re.fullmatch(r"\d+\.\d+\.\d+", branch["latest"] or "") is not None
-        and date(branch["initial_release"]) <= today
+        and parse_date(branch["initial_release"]) <= today
     )
 
 
@@ -39,12 +39,12 @@ def find_problems(versions, branches, today):
     by_version = {branch["branch"]: branch for branch in branches}
     problems = []
     for version in versions:
-        end = date(by_version[version]["security_support_end"])
+        end = parse_date(by_version[version]["security_support_end"])
         if today > end:
             problems.append((f"eol:{version}", f"PHP {version} reached end-of-life on {end}"))
-    newest = max(map(parse, versions))
-    for version, branch in sorted(by_version.items(), key=lambda item: parse(item[0])):
-        if parse(version) > newest and is_released(branch, today):
+    newest = max(map(version_key, versions))
+    for version, branch in sorted(by_version.items(), key=lambda item: version_key(item[0])):
+        if version_key(version) > newest and is_released(branch, today):
             problems.append((f"released:{version}", f"PHP {version} has been released"))
     return problems
 
@@ -56,7 +56,7 @@ def listed_versions():
         cwd=ROOT, check=True, capture_output=True, text=True,
     )
     targets = json.loads(bake.stdout)["target"].values()
-    return sorted({target["args"]["PHP_VERSION"] for target in targets}, key=parse)
+    return sorted({target["args"]["PHP_VERSION"] for target in targets}, key=version_key)
 
 
 def create_issues(problems):

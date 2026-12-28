@@ -13,7 +13,7 @@ Framework-specific child images are built on top of it, each in its own repo:
 
 ## Tags
 
-Every tag is `jrobinsonc/php:<tag>`, for `amd64` and `arm64`.
+Every tag is `jrobinsonc/php:<tag>`. The tags in this table are built for `amd64` and `arm64`.
 
 | PHP | Debian `apache` | Debian `fpm` | Debian `cli` | Alpine `fpm` | Alpine `cli` |
 |---|---|---|---|---|---|
@@ -30,7 +30,7 @@ A PHP minor version is supported while the PHP project still fixes it, including
 
 ### Frozen tags
 
-These are still available on Docker Hub, but they are unsupported and never rebuilt:
+These are still available on Docker Hub, but they are unsupported, never rebuilt and `amd64` only:
 
 * `7.2-apache`
 * `7.3-apache`
