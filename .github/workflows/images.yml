@@ -1,11 +1,13 @@
 # Builds and smoke tests every image in docker-bake.hcl.
 # Pull requests stop there. Pushes to master and the weekly run also publish.
+# Pushes that only change documentation don't run it.
 name: Images
 
 on:
   pull_request:
   push:
     branches: [master]
+    paths-ignore: ["**.md", "docs/**", LICENSE]
   schedule:
     - cron: "23 4 * * 1" # Mondays
   workflow_dispatch:
@@ -58,22 +60,34 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Docker Hub limits the account's pulls, but not anonymous pulls from
+      # GitHub-hosted runners. So this job pulls anonymously and is logged in only
+      # while it pushes. Keep any new pull outside of that.
+      - name: Build
+        run: |
+          output=--load
+          [ "$PUBLISH" != true ] || output="--set=*.output=type=cacheonly"
+          docker buildx bake "$TARGET" --set "*.platform=linux/$ARCH" "$output"
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: needs.list.outputs.publish == 'true'
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Build and test
+      - name: Push by digest
+        if: needs.list.outputs.publish == 'true'
         run: |
-          if [ "$PUBLISH" != true ]; then
-            docker buildx bake "$TARGET" --set "*.platform=linux/$ARCH" --load
-            test/smoke-test.sh "$TAG"
-            exit
-          fi
           repository=${TAG%:*}
           docker buildx bake "$TARGET" --set "*.platform=linux/$ARCH" --set "*.tags=$repository" \
             --set "*.output=type=image,push-by-digest=true,name-canonical=true,push=true" \
             --metadata-file metadata.json
+          docker logout
+      - name: Test
+        run: |
+          if [ "$PUBLISH" != true ]; then
+            test/smoke-test.sh "$TAG"
+            exit
+          fi
+          repository=${TAG%:*}
           digest=$(jq -er --arg target "$TARGET" '.[$target]["containerimage.digest"]' metadata.json)
           docker pull "$repository@$digest"
           docker tag "$repository@$digest" "$TAG"
