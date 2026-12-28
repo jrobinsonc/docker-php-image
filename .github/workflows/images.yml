@@ -144,3 +144,19 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/images.yml/enable"
+
+  # Opens an issue when the version list is out of date. Nothing depends on this
+  # job, so a failed check never blocks building or publishing.
+  php-versions:
+    if: github.event_name != 'pull_request' && github.event_name != 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/check-php-versions.py --create
