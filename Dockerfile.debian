@@ -1,0 +1,34 @@
+# check=skip=InvalidDefaultArgInFrom
+# Debian base image. Build with docker-bake.hcl.
+ARG PHP_VERSION
+ARG PHP_VARIANT
+FROM php:${PHP_VERSION}-${PHP_VARIANT}
+
+# Keep this list short: see docs/adr/0001-lean-base-image.md.
+# libzip-dev is only needed to build, so it is removed again, keeping the
+# runtime libraries that the extensions link to.
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends curl git unzip; \
+    savedAptMark="$(apt-mark showmanual)"; \
+    apt-get install -y --no-install-recommends libzip-dev; \
+    docker-php-ext-install -j"$(nproc)" bcmath pdo_mysql zip; \
+    apt-mark auto '.*' > /dev/null; \
+    apt-mark manual $savedAptMark > /dev/null; \
+    ldd "$(php -r 'echo ini_get("extension_dir");')"/*.so \
+      | awk '/=>/ { so = $(NF-1); if (index(so, "/usr/local/") == 1) next; gsub("^/(usr/)?", "", so); printf "*%s\n", so }' \
+      | sort -u \
+      | xargs -r dpkg-query --search \
+      | cut -d: -f1 \
+      | sort -u \
+      | xargs -r apt-mark manual > /dev/null; \
+    apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false; \
+    rm -rf /var/lib/apt/lists/*
+
+ARG PHP_VARIANT
+RUN set -eux; \
+    if [ "$PHP_VARIANT" = apache ]; then \
+      a2enmod rewrite expires headers; \
+    fi
+
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer

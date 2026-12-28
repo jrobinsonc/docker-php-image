@@ -1,0 +1,14 @@
+# check=skip=InvalidDefaultArgInFrom
+# Alpine base image. Build with docker-bake.hcl.
+ARG PHP_VERSION
+ARG PHP_VARIANT
+FROM php:${PHP_VERSION}-${PHP_VARIANT}-alpine
+
+# Keep this list short: see docs/adr/0001-lean-base-image.md.
+RUN set -eux; \
+    apk add --no-cache curl git libzip unzip; \
+    apk add --no-cache --virtual .build-deps libzip-dev; \
+    docker-php-ext-install -j"$(nproc)" bcmath pdo_mysql zip; \
+    apk del --no-network .build-deps
+
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
