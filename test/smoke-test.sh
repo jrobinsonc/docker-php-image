@@ -38,6 +38,7 @@ actual=$(inside php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;') || fai
 [ "$actual" = "$version" ] || fail "PHP version is $actual, the tag says $version"
 
 for extension in zip bcmath pdo_mysql 'Zend OPcache'; do
+  # shellcheck disable=SC2016 # $argv belongs to PHP, not to the shell.
   inside php -r 'exit(extension_loaded($argv[1]) ? 0 : 1);' -- "$extension" \
     || fail "extension $extension is not loaded"
 done
