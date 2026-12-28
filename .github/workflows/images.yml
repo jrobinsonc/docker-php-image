@@ -1,11 +1,13 @@
 # Builds and smoke tests every image in docker-bake.hcl.
 # Pull requests stop there. Pushes to master and the weekly run also publish.
+# Pushes that only change documentation don't run it.
 name: Images
 
 on:
   pull_request:
   push:
     branches: [master]
+    paths-ignore: ["**.md", "docs/**", LICENSE]
   schedule:
     - cron: "23 4 * * 1" # Mondays
   workflow_dispatch:
