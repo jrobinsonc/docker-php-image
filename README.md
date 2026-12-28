@@ -1,6 +1,6 @@
 # Docker PHP Image
 
-[![Images](https://github.com/jrobinsonc/docker-php-image/actions/workflows/images.yml/badge.svg?branch=master)](https://github.com/jrobinsonc/docker-php-image/actions/workflows/images.yml)
+[![Images](https://github.com/jrobinsonc/docker-php-image/actions/workflows/images.yml/badge.svg)](https://github.com/jrobinsonc/docker-php-image/actions/workflows/images.yml)
 
 A general-purpose PHP image, built on the [official PHP images](https://hub.docker.com/_/php) (the upstream images), that adds what nearly every PHP application needs.
 <https://hub.docker.com/r/jrobinsonc/php>
